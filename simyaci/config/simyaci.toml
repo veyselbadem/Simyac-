@@ -1,0 +1,26 @@
+# Simyacı Model Configuration
+# 4 model profili: orchestrator, coder, reflex, image
+
+[models.orchestrator]
+type = "qwen3.5-9b"
+description = "Ana sohbet ve planlama modeli"
+max_tokens = 32768
+temperature = 0.7
+
+[models.coder]
+type = "qwen2.5-coder-7b"
+description = "Kod üretim ve düzeltme modeli"
+max_tokens = 16384
+temperature = 0.3
+
+[models.reflex]
+type = "qwen2.5-0.5b"
+description = "Hızlı yönlendirme ve classification"
+max_tokens = 8192
+temperature = 0.5
+
+[models.image]
+type = "z-image-turbo"
+description = "Görsel üretim modeli"
+max_tokens = 0  # görsel için sınırlı
+temperature = 1.0

@@ -1,0 +1,20 @@
+[engine.llamacpp]
+backend = "llama-cpp-python"
+
+[adapters.orchestrator]
+name = "orchestrator"
+engine = "llamacpp"
+model_path = "models/qwen3.5-9b-q4.gguf"
+role = "self"
+priority = 1
+n_ctx = 8192
+n_gpu_layers = -1
+
+[adapters.coder]
+name = "coder"
+engine = "llamacpp"
+model_path = "models/qwen2.5-coder-7b-q4.gguf"
+role = "coder"
+priority = 2
+n_ctx = 8192
+n_gpu_layers = -1

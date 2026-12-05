@@ -1,0 +1,3 @@
+{"ts": "2026-12-04T17:39:30Z", "event": "adapter.register", "adapter_id": "dummy", "name": "dummy"}
+{"ts": "2026-12-04T17:40:00Z", "event": "adapter.register", "adapter_id": "dummy", "name": "dummy"}
+{"ts": "2026-12-04T17:45:23Z", "event": "adapter.register", "adapter_id": "dummy", "name": "dummy"}
