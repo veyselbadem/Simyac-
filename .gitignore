@@ -1,6 +1,32 @@
-﻿.venv/
+# Python & Virtualenv
+.venv/
+venv/
 __pycache__/
-*.pyc
-memory/*.db
-memory/*.jsonl
+*.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Simyaci Buyuk Modeller, Calistiricilar ve Ciktilar
+models/
+bin/
+memory/
+outputs/
+*.gguf
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.exe
+*.dll
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.jsonl
+*.log
+.env

@@ -1,26 +1,66 @@
-# Simyacı Model Configuration
-# 4 model profili: orchestrator, coder, reflex, image
+# Simyacı Model Configuration (tek kaynak)
+# Donanım sınırı: 8 GB VRAM / 24 GB RAM
+
+[engine.llamacpp]
+backend = "llama-cpp-python"
 
 [models.orchestrator]
+device = "gpu"
+engine = "llamacpp"
+model_path = "models/qwen3.5-9b-q4.gguf"
+base_url = "http://127.0.0.1:8088"
+n_ctx = 8192
+n_gpu_layers = -1
+role = "orchestrator"
+priority = 1
 type = "qwen3.5-9b"
 description = "Ana sohbet ve planlama modeli"
 max_tokens = 32768
 temperature = 0.7
 
-[models.coder]
-type = "qwen2.5-coder-7b"
-description = "Kod üretim ve düzeltme modeli"
-max_tokens = 16384
-temperature = 0.3
+
 
 [models.reflex]
-type = "qwen2.5-0.5b"
-description = "Hızlı yönlendirme ve classification"
+device = "cpu"
+engine = "llamacpp"
+model_path = "models/qwen3.5-0.8b-q4_k_m.gguf"
+base_url = "http://127.0.0.1:8089"
+n_ctx = 8192
+n_gpu_layers = 0
+role = "reflex"
+priority = 3
+type = "qwen3.5-0.8b"
+description = "Hızlı yönlendirme ve classification (CPU)"
 max_tokens = 8192
 temperature = 0.5
 
 [models.image]
-type = "z-image-turbo"
-description = "Görsel üretim modeli"
-max_tokens = 0  # görsel için sınırlı
+device = "gpu"
+engine = "diffusers"
+model_path = "models/flux2-klein-fp8"
+base_url = "http://127.0.0.1:8088"
+n_ctx = 0
+n_gpu_layers = -1
+role = "image"
+priority = 4
+type = "flux2-klein"
+description = "FLUX.2 [klein] 4B (FP8) görsel üretim modeli"
+max_tokens = 0
 temperature = 1.0
+
+[models.live]
+device = "gpu"
+engine = "llamacpp"
+model_path = ""
+base_url = "http://127.0.0.1:8088"
+n_ctx = 8192
+n_gpu_layers = -1
+role = "live"
+priority = 5
+type = "live"
+description = "Canlı GGUF sunucu bağlantısı"
+max_tokens = 8192
+temperature = 0.7
+[scheduler]
+idle_timeout_s = 60
+monitor_interval_s = 5

@@ -10,14 +10,16 @@ from pydantic import BaseModel, Field
 
 
 class ModelConfig(BaseModel):
-    """simyaci.toml [adapters.X] bölümünün karşılığı."""
+    """simyaci.toml [models.X] / [adapters.X] bölümünün karşılığı."""
 
     name: str
     engine: str  # "llamacpp" | "diffusers" (bu görevde sadece string)
     model_path: str
-    role: str  # "self" | "coder" | "image"
+    role: str  # "self" | "coder" | "image" | "reflex" | "live"
     priority: int = 100
-    # Engine-özel opsiyonel alanlar (bu görevde kullanılmıyor ama şema hazır):
+    device: str = "cpu"  # "cpu" | "gpu"
+    base_url: str = "http://127.0.0.1:8088"
+    # Engine-özel opsiyonel alanlar:
     n_ctx: int | None = None
     n_gpu_layers: int | None = None
 
@@ -30,7 +32,7 @@ class GenerateParams(BaseModel):
     stop: list[str] = Field(default_factory=list)
     seed: int | None = None
     json_schema: dict[str, Any] | None = None  # grammar-constrained decoding için (G1.2)
-    images: list[bytes] | None = None  # çok kipli girdi (sonraki faz)
+    images: list[str] | None = None  # çok kipli girdi: data URL veya URL listesi (G1.2)
 
 
 class GenerateResult(BaseModel):

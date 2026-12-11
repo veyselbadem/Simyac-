@@ -1,136 +1,415 @@
 ﻿<!DOCTYPE html>
 <html lang="tr">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Simyacı — Yerel AI Asistan</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: "Segoe UI", system-ui, sans-serif; background: #0f1117; color: #e6e8ef; height: 100vh; display: flex; overflow: hidden; }
-  aside { width: 260px; background: #161922; border-right: 1px solid #262b38; display: flex; flex-direction: column; padding: 16px; gap: 12px; }
-  .brand { font-size: 18px; font-weight: 700; color: #7aa2f7; letter-spacing: 0.3px; }
-  .btn { background: #242a3a; color: #e6e8ef; border: 1px solid #333b50; padding: 10px 12px; border-radius: 8px; cursor: pointer; font-size: 14px; transition: 0.15s; }
-  .btn:hover { background: #2f374d; }
-  .btn-primary { background: #3b82f6; border-color: #3b82f6; color: #fff; font-weight: 600; }
-  .btn-primary:hover { background: #2563eb; }
-  .btn-voice { background: #1f2937; border-color: #10b981; color: #34d399; }
-  .btn-voice.active { background: #10b981; color: #06281e; font-weight: 600; }
-  #sessions { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-  .session-item { padding: 8px 10px; border-radius: 6px; font-size: 13px; color: #aeb6c8; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .session-item:hover, .session-item.active { background: #222736; color: #fff; }
-  main { flex: 1; display: flex; flex-direction: column; }
-  header { height: 58px; border-bottom: 1px solid #262b38; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; background: #13161f; }
-  .status { font-size: 13px; color: #9aa3b8; display: flex; align-items: center; gap: 8px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; display: inline-block; }
-  #chat { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
-  .msg { max-width: 78%; padding: 12px 16px; border-radius: 12px; line-height: 1.5; font-size: 14.5px; white-space: pre-wrap; }
-  .msg.user { align-self: flex-end; background: #2563eb; color: #fff; }
-  .msg.assistant { align-self: flex-start; background: #1b202d; border: 1px solid #2a3144; color: #e6e8ef; }
-  footer { padding: 14px 20px; border-top: 1px solid #262b38; background: #13161f; display: flex; gap: 10px; }
-  #prompt { flex: 1; background: #1b202d; border: 1px solid #30384d; color: #fff; border-radius: 10px; padding: 12px 14px; font-size: 14.5px; outline: none; }
-  #prompt:focus { border-color: #3b82f6; }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simyacı</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%233b82f6'/><text x='16' y='21' text-anchor='middle' fill='white' font-size='15' font-family='sans-serif'>S</text></svg>" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <style>
+    :root { --bg:#0f172a; --panel:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8; --accent:#3b82f6; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; }
+    aside { width: 260px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 12px; gap: 10px; }
+    #newChatBtn { background: var(--accent); color: #fff; border: none; padding: 10px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    #sessionList { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .session-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; background: transparent; border: 1px solid transparent; }
+    .session-item:hover, .session-item.active { background: #334155; }
+    .session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .del-btn { background: none; border: none; color: var(--muted); cursor: pointer; padding: 2px 6px; }
+    .del-btn:hover { color: #f87171; }
+    main { flex: 1; display: flex; flex-direction: column; height: 100vh; }
+    header { height: 52px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 20px; background: var(--panel); }
+    #sidebarToggle { background: none; border: none; color: var(--muted); cursor: pointer; padding: 6px; font-size: 16px; display: block; margin-right: 12px; }
+    #sidebarToggle:hover { color: var(--text); }
+    aside { transition: width 0.2s; }
+    body.sidebar-collapsed aside { width: 64px; overflow-x: hidden; }
+    body.sidebar-collapsed aside .session-title { display: none; }
+    body.sidebar-collapsed aside #newChatBtn .btn-text { display: none; }
+    body.sidebar-collapsed aside #newChatBtn { width: 32px; padding: 0; justify-content: center; }
+    .btn-icon { font-size: 18px; }
+    @media (max-width: 768px) {
+      aside { position: absolute; left: -260px; transition: left 0.2s; z-index: 10; width: 260px; }
+      aside.open { left: 0; }
+      body.sidebar-collapsed aside { left: -260px; width: 260px; overflow-x: visible; }
+      body.sidebar-collapsed aside .session-title { display: block; }
+    }
+    .status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #f59e0b; }
+    .dot.live { background: #22c55e; }
+    #chat { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+    .msg { max-width: 82%; padding: 12px 16px; border-radius: 12px; line-height: 1.55; font-size: 14px; }
+    .msg.user { align-self: flex-end; background: var(--accent); color: #fff; white-space: pre-wrap; }
+    .msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
+    .tool-badge { display: inline-block; font-size: 12px; background: #0f172a; border: 1px solid #475569; color: #93c5fd; padding: 3px 8px; border-radius: 6px; margin-bottom: 8px; }
+    .msg pre { position: relative; background: #0b1120; padding: 12px; border-radius: 8px; overflow-x: auto; margin: 8px 0; }
+    .reasoning-details {
+      margin: 8px 0;
+      padding: 8px 12px;
+      background: #f5f5f5;
+      border-left: 3px solid #bbb;
+      border-radius: 4px;
+      font-size: 0.9em;
+      color: #555;
+    }
+    .reasoning-details summary {
+      cursor: pointer;
+      font-style: italic;
+      color: #888;
+    }
+    .reasoning-content {
+      margin-top: 6px;
+      white-space: pre-wrap;
+      font-family: monospace;
+      font-size: 0.85em;
+    }
+    .copy-btn { position: absolute; top: 6px; right: 6px; background: #334155; color: #e2e8f0; border: none; border-radius: 4px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
+    .msg-body img { max-width: 100%; height: auto; border-radius: 10px; display: block; }
+    .img-preview-card { margin: 8px 0; background: #0b1120; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; max-width: 512px; }
+    .img-preview-card img { width: 100%; height: auto; border-radius: 0; cursor: zoom-in; }
+    .img-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; background: #0f172a; border-top: 1px solid var(--border); font-size: 12px; }
+    .img-actions a { color: #93c5fd; text-decoration: none; padding: 4px 8px; border-radius: 6px; background: #1e293b; border: 1px solid #334155; }
+    .img-actions a:hover { background: #334155; color: #fff; }
+    .img-generating { color: #93c5fd; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+    form { display: flex; flex-direction: column; gap: 8px; padding: 12px 20px 14px; border-top: 1px solid var(--border); background: var(--panel); }
+    .composer-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .composer-row { display: flex; gap: 10px; align-items: stretch; }
+    #imageModeBtn { background: #0f172a; color: var(--text); border: 1px solid #475569; border-radius: 7px; padding: 5px 11px; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s; }
+    #imageModeBtn:hover { border-color: #8b5cf6; color: #fff; }
+    #imageModeBtn.active { background: #6d28d9; border-color: #8b5cf6; color: #fff; box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.25); }
+    #imageSizeSelect { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; font-size: 12px; cursor: pointer; }
+    #imageSizeSelect:disabled { opacity: 0.45; cursor: not-allowed; }
+    #modeHint { font-size: 12px; color: var(--muted); margin-left: auto; }
+    textarea { flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; resize: none; font-family: inherit; font-size: 14px; height: 46px; }
+    textarea.image-mode { border-color: #8b5cf6; }
+    #sendBtn { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 0 20px; font-weight: 600; cursor: pointer; transition: background 0.15s; }
+    #sendBtn.image-mode { background: #6d28d9; }
+    #sendBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
 </head>
 <body>
   <aside>
-    <div class="brand">Simyacı</div>
-    <button class="btn btn-primary" id="newChat">+ Yeni Sohbet</button>
-    <div id="sessions"></div>
+    <button id="newChatBtn"><span class="btn-icon">+</span><span class="btn-text">Yeni Sohbet</span></button>
+    <div id="sessionList"></div>
   </aside>
   <main>
     <header>
-      <div class="status"><span class="dot"></span><span id="modelStatus">Bağlanıyor...</span></div>
-      <button class="btn btn-voice" id="voiceBtn">Canlı Ses</button>
+      <button id="sidebarToggle" title="Menü">☰</button>
+      <strong>Simyacı</strong>
+      <div class="status"><span id="statusDot" class="dot"></span><span id="statusText">Kontrol ediliyor...</span></div>
     </header>
-    <div id="chat">
-      <div class="msg assistant">Merhaba! Ben Simyacı. Yerel asistanın hazır, nasıl yardımcı olabilirim?</div>
-    </div>
-    <footer>
-      <input id="prompt" type="text" placeholder="Bir mesaj yaz ve Enter'a bas..." autocomplete="off" />
-      <button class="btn btn-primary" id="sendBtn">Gönder</button>
-    </footer>
+    <div id="chat"></div>
+        <form id="chatForm">
+      <div class="composer-tools">
+        <button id="imageModeBtn" type="button" aria-pressed="false">Görsel Üret</button>
+        <select id="imageSizeSelect" title="Çözünürlük" disabled>
+          <option value="512x512" selected>512×512 (Hızlı)</option>
+          <option value="768x768">768×768 (Dengeli)</option>
+          <option value="1024x1024">1024×1024 (Detaylı)</option>
+        </select>
+        <span id="modeHint">Sohbet modu (Qwen3.5-9B)</span>
+      </div>
+      <div class="composer-row">
+        <textarea id="prompt" placeholder="Mesajını yaz (Enter ile gönder)..."></textarea>
+        <button id="sendBtn" type="submit">Gönder</button>
+      </div>
+    </form>
   </main>
-<script>
-  const chat = document.getElementById("chat");
-  const promptEl = document.getElementById("prompt");
-  const statusEl = document.getElementById("modelStatus");
-  const sessionsEl = document.getElementById("sessions");
-  const voiceBtn = document.getElementById("voiceBtn");
-  let currentSession = null;
-  let ws = null;
 
-  function addMsg(role, text) {
-    const div = document.createElement("div");
-    div.className = "msg " + role;
-    div.textContent = text;
-    chat.appendChild(div);
-    chat.scrollTop = chat.scrollHeight;
-    return div;
-  }
+  <script>
+    let currentSessionId = null;
+    let currentReasoningBlock = null;
+    let isImageMode = false;
+    const chatEl = document.getElementById("chat");
+    const promptEl = document.getElementById("prompt");
+    const sendBtn = document.getElementById("sendBtn");
+    const sessionListEl = document.getElementById("sessionList");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
 
-  async function loadStatus() {
-    try {
-      const r = await fetch("/api/status");
-      const d = await r.json();
-      statusEl.textContent = "Aktif • " + (d.model || d.status || "Hazır");
-    } catch { statusEl.textContent = "Sunucu bağlı"; }
-  }
-
-  async function loadSessions() {
-    try {
-      const r = await fetch("/api/sessions");
-      const list = await r.json();
-      sessionsEl.innerHTML = "";
-      (Array.isArray(list) ? list : (list.sessions || [])).forEach(s => {
-        const div = document.createElement("div");
-        div.className = "session-item";
-        div.textContent = s.title || s.id || "Sohbet";
-        sessionsEl.appendChild(div);
-      });
-    } catch {}
-  }
-
-  async function sendMessage() {
-    const text = promptEl.value.trim();
-    if (!text) return;
-    promptEl.value = "";
-    addMsg("user", text);
-    const botDiv = addMsg("assistant", "...");
-    try {
-      const r = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, session_id: currentSession })
-      });
-      const ct = r.headers.get("content-type") || "";
-      if (ct.includes("application/json")) {
-        const d = await r.json();
-        botDiv.textContent = d.reply || d.response || JSON.stringify(d);
+    function renderMarkdown(el, text) {
+      if (window.marked) {
+        el.innerHTML = marked.parse(text || "");
+        el.querySelectorAll("pre code").forEach((block) => {
+          if (window.hljs) hljs.highlightElement(block);
+          const pre = block.parentElement;
+          if (!pre.querySelector(".copy-btn")) {
+            const btn = document.createElement("button");
+            btn.className = "copy-btn";
+            btn.type = "button";
+            btn.textContent = "Kopyala";
+            btn.onclick = () => {
+              navigator.clipboard.writeText(block.innerText);
+              btn.textContent = "Kopyalandı";
+              setTimeout(() => (btn.textContent = "Kopyala"), 1500);
+            };
+            pre.appendChild(btn);
+          }
+        });
       } else {
-        botDiv.textContent = await r.text();
+        el.textContent = text || "";
       }
-    } catch (e) {
-      botDiv.textContent = "Bağlantı hatası: " + e.message;
+      enhanceOutputImages(el);
     }
-  }
 
-  document.getElementById("sendBtn").onclick = sendMessage;
-  promptEl.addEventListener("keydown", e => { if (e.key === "Enter") sendMessage(); });
-  document.getElementById("newChat").onclick = () => {
-    currentSession = null;
-    chat.innerHTML = "";
-    addMsg("assistant", "Yeni sohbet başlatıldı.");
-  };
+    function enhanceOutputImages(el) {
+      if (!el.querySelector('img[src*="/outputs/images/"]') && el.innerHTML.includes("/outputs/images/")) {
+        el.innerHTML = el.innerHTML.replace(
+          /(^|[\s(>"])(\/outputs\/images\/[A-Za-z0-9_.-]+\.(?:png|jpg|jpeg|webp))/gi,
+          '$1<img src="$2" alt="Üretilen Görsel" />'
+        );
+      }
 
-  voiceBtn.onclick = () => {
-    if (ws) { ws.close(); ws = null; voiceBtn.classList.remove("active"); voiceBtn.textContent = "Canlı Ses"; return; }
-    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/voice");
-    ws.onopen = () => { voiceBtn.classList.add("active"); voiceBtn.textContent = "Dinliyor... (Durdur)"; };
-    ws.onclose = () => { ws = null; voiceBtn.classList.remove("active"); voiceBtn.textContent = "Canlı Ses"; };
-  };
+      el.querySelectorAll('img[src*="/outputs/images/"]').forEach((img) => {
+        if (img.closest(".img-preview-card")) return;
+        const src = img.getAttribute("src");
+        const fileName = src.split("/").pop() || "simyaci-gorsel.png";
 
-  loadStatus();
-  loadSessions();
-</script>
+        const card = document.createElement("div");
+        card.className = "img-preview-card";
+
+        img.title = "Tam boyutta açmak için tıklayın";
+        img.onclick = () => window.open(src, "_blank", "noopener");
+        img.onload = () => { chatEl.scrollTop = chatEl.scrollHeight; };
+
+        const actions = document.createElement("div");
+        actions.className = "img-actions";
+
+        const openLink = document.createElement("a");
+        openLink.href = src;
+        openLink.target = "_blank";
+        openLink.rel = "noopener";
+        openLink.textContent = "Tam Boyut Aç";
+
+        const dlLink = document.createElement("a");
+        dlLink.href = src;
+        dlLink.download = fileName;
+        dlLink.textContent = "PNG İndir";
+
+        actions.append(openLink, dlLink);
+        img.parentNode.insertBefore(card, img);
+        card.append(img, actions);
+      });
+    }
+
+    function appendMessage(role, text = "") {
+      const div = document.createElement("div");
+      div.className = "msg " + role;
+      if (role === "assistant") {
+        const body = document.createElement("div");
+        body.className = "msg-body";
+        renderMarkdown(body, text);
+        div.appendChild(body);
+      } else {
+        div.textContent = text;
+      }
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+      return div;
+    }
+
+    function appendReasoning(text) {
+      if (!currentReasoningBlock) {
+        currentReasoningBlock = document.createElement('details');
+        currentReasoningBlock.id = 'reasoning-block';
+        currentReasoningBlock.className = 'reasoning-details';
+        currentReasoningBlock.open = true;
+        currentReasoningBlock.innerHTML = '<summary>🤔 Düşünüyor...</summary><div class="reasoning-content"></div>';
+        chatEl.appendChild(currentReasoningBlock);
+      }
+      currentReasoningBlock.querySelector('.reasoning-content').textContent += text;
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        const isLive = data.mode === "live" || data.active_model === "live";
+        statusDot.className = isLive ? "dot live" : "dot";
+        statusText.textContent = isLive ? ("Canlı · " + (data.model || "Qwen3.5-9B")) : "Mock Modu";
+      } catch {
+        statusDot.className = "dot";
+        statusText.textContent = "Bağlantı yok";
+      }
+    }
+
+    async function loadSessions() {
+      try {
+        const res = await fetch("/api/sessions");
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : (data.sessions || []);
+        sessionListEl.innerHTML = "";
+        list.forEach((s) => {
+          const item = document.createElement("div");
+          item.className = "session-item" + (s.session_id === currentSessionId ? " active" : "");
+          const title = document.createElement("span");
+          title.className = "session-title";
+          title.textContent = s.title || "Sohbet";
+          title.onclick = () => openSession(s.session_id);
+          const del = document.createElement("button");
+          del.className = "del-btn";
+          del.textContent = "✕";
+          del.onclick = async (e) => {
+            e.stopPropagation();
+            try {
+              const resp = await fetch("/api/sessions/" + s.session_id, { method: "DELETE" });
+              console.log("DELETE response:", resp.status, await resp.text());
+              if (currentSessionId === s.session_id) { currentSessionId = null; chatEl.innerHTML = ""; }
+              loadSessions();
+            } catch (err) {
+              console.error("DELETE error:", err);
+            }
+          };
+          item.append(title, del);
+          sessionListEl.appendChild(item);
+        });
+      } catch {}
+    }
+
+    async function openSession(id) {
+      console.log("openSession called with id:", id);
+      currentSessionId = id;
+      chatEl.innerHTML = "";
+      try {
+        const res = await fetch("/api/sessions/" + id + "/messages");
+        console.log("openSession fetch status:", res.status);
+        const data = await res.json();
+        const msgs = Array.isArray(data) ? data : (data.messages || []);
+        console.log("openSession messages:", msgs);
+        msgs.forEach((m) => appendMessage(m.role, m.content));
+      } catch (err) {
+        console.error("openSession error:", err);
+      }
+      loadSessions();
+    }
+
+    async function sendMessage(e) {
+      if (e) e.preventDefault();
+      const message = promptEl.value.trim();
+      if (!message) return;
+      promptEl.value = "";
+      sendBtn.disabled = true;
+      appendMessage("user", message);
+      const sizeParts = (document.getElementById("imageSizeSelect")?.value || "512x512").split("x");
+      const reqWidth = parseInt(sizeParts[0], 10) || 512;
+      const reqHeight = parseInt(sizeParts[1], 10) || 512;
+      const effectiveImageMode = isImageMode || /^\/(gorsel|g\u00f6rsel|image|resim)\s+/i.test(message);
+
+      const assistantDiv = appendMessage("assistant", "");
+      const bodyEl = assistantDiv.querySelector(".msg-body");
+      if (effectiveImageMode) {
+        bodyEl.innerHTML = `<div class="img-generating">FLUX.2 [klein] 4B görsel üretiyor (${reqWidth}×${reqHeight})...</div>`;
+      }
+      let fullText = "";
+      currentReasoningBlock = null;
+
+      try {
+        const res = await fetch("/api/chat/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message,
+            session_id: currentSessionId,
+            mode: isImageMode ? "image" : "auto",
+            width: reqWidth,
+            height: reqHeight
+          })
+        });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop();
+          for (const line of lines) {
+            if (!line.startsWith("data:")) continue;
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            const ev = JSON.parse(raw);
+            if (ev.type === "meta" && ev.session_id) currentSessionId = ev.session_id;
+            else if (ev.type === "tool") {
+              const badge = document.createElement("div");
+              badge.className = "tool-badge";
+              badge.textContent = "⚙ Araç çalıştı: " + (ev.name || ev.summary || "işlem");
+              assistantDiv.insertBefore(badge, bodyEl);
+            } else if (ev.type === "token") {
+              if (currentReasoningBlock && currentReasoningBlock.open) {
+                currentReasoningBlock.removeAttribute('open');
+              }
+              fullText += ev.content || "";
+              renderMarkdown(bodyEl, fullText);
+              chatEl.scrollTop = chatEl.scrollHeight;
+            } else if (ev.type === "reasoning") {
+              appendReasoning(ev.content);
+            } else if (ev.type === "tool_call") {
+              const badge = document.createElement("div");
+              badge.className = "tool-badge";
+              badge.textContent = "⚙ Araç çalıştı: " + (ev.name || ev.summary || "işlem");
+              assistantDiv.insertBefore(badge, bodyEl);
+            } else if (ev.type === "error") {
+              fullText += "\n\n**Hata:** " + (ev.content || "Bilinmeyen hata");
+              renderMarkdown(bodyEl, fullText);
+            } else if (ev.type === "done") {
+              currentReasoningBlock = null;
+              loadSessions();
+            }
+          }
+        }
+      } catch (err) {
+        bodyEl.textContent = "Hata: " + err.message;
+      } finally {
+        sendBtn.disabled = false;
+        promptEl.focus();
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("chatForm").addEventListener("submit", sendMessage);
+      const imageModeBtn = document.getElementById("imageModeBtn");
+      const imageSizeSelect = document.getElementById("imageSizeSelect");
+      const modeHint = document.getElementById("modeHint");
+      imageModeBtn.addEventListener("click", () => {
+        isImageMode = !isImageMode;
+        imageModeBtn.classList.toggle("active", isImageMode);
+        imageModeBtn.setAttribute("aria-pressed", String(isImageMode));
+        imageModeBtn.textContent = isImageMode ? "Görsel Modu: Açık" : "Görsel Üret";
+        imageSizeSelect.disabled = !isImageMode;
+        promptEl.classList.toggle("image-mode", isImageMode);
+        sendBtn.classList.toggle("image-mode", isImageMode);
+        sendBtn.textContent = isImageMode ? "Üret" : "Gönder";
+        promptEl.placeholder = isImageMode
+          ? "Üretmek istediğin görseli tarif et (Enter ile üret)..."
+          : "Mesajını yaz (Enter ile gönder)...";
+        modeHint.textContent = isImageMode
+          ? "FLUX.2 [klein] 4B görsel modu"
+          : "Sohbet modu (Qwen3.5-9B)";
+        promptEl.focus();
+      });
+      document.getElementById("newChatBtn").addEventListener("click", () => {
+        currentSessionId = null;
+        chatEl.innerHTML = "";
+        loadSessions();
+      });
+      promptEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+      });
+      document.getElementById("sidebarToggle").addEventListener("click", () => {
+        document.body.classList.toggle("sidebar-collapsed");
+        const aside = document.querySelector("aside");
+        if (window.innerWidth <= 768) {
+          aside.classList.toggle("open");
+        }
+      });
+      refreshStatus();
+      loadSessions();
+      setInterval(refreshStatus, 15000);
+    });
+  </script>
 </body>
 </html>

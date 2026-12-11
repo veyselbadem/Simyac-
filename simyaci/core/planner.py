@@ -4,6 +4,8 @@ Provides:
 - System prompt generation for the orchestrator
 - JSON plan parsing with repair loop (max 2 attempts)
 - PlanParseError for when parsing fails after maximum retries
+- PLAN_JSON_SCHEMA for grammar-constrained decoding (G1.2)
+- plan() helper that calls an adapter with json_schema (G1.2)
 """
 
 from __future__ import annotations
@@ -13,6 +15,9 @@ from typing import Any, Dict, Optional
 
 from pydantic import BaseModel
 
+from .adapter import ModelAdapter
+from .models import GenerateParams
+
 
 class PlanParseError(Exception):
     """JSON plan parse failed after maximum retry attempts."""
@@ -20,6 +25,33 @@ class PlanParseError(Exception):
     def __init__(self, message: str, attempts: int = 2) -> None:
         super().__init__(f"Plan parse failed after {attempts} attempts: {message}")
         self.attempts = attempts
+
+
+# ---------------------------------------------------------------------------
+# JSON Schema for grammar-constrained plan output (G1.2)
+# ---------------------------------------------------------------------------
+
+PLAN_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "step": {
+            "type": "string",
+            "description": "Adımın kısa açıklaması (maks 50 token)",
+        },
+        "confidence": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0,
+            "description": "Planın güvenilirlik seviyesi (0.0 ile 1.0)",
+        },
+        "next_action": {
+            "type": "string",
+            "description": "Sonraki ne yapılacağını açıklama",
+        },
+    },
+    "required": ["step", "confidence", "next_action"],
+    "additionalProperties": False,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -95,6 +127,43 @@ def parse_plan(raw_output: str, attempts: int = MAX_PLAN_ATTEMPTS) -> Dict[str, 
 
     # Should not reach here, but just in case
     raise PlanParseError(last_error or "Unknown parsing error", attempts=attempts)
+
+
+# ---------------------------------------------------------------------------
+# Planning with grammar-constrained decoding (G1.2)
+# ---------------------------------------------------------------------------
+
+async def plan(
+    adapter: ModelAdapter,
+    user_input: str,
+    system_prompt: str | None = None,
+) -> Dict[str, Any]:
+    """Verilen adaptörü kullanarak json_schema kısıtlı bir plan üretir.
+
+    Args:
+        adapter: generate() metoduna sahip ModelAdapter instance'ı
+        user_input: Kullanıcının girdiği metin
+        system_prompt: Özel sistem promptu (None olursa varsayılan kullanılır)
+
+    Returns:
+        Ayrıştırılan plan dict'i (step, confidence, next_action)
+
+    Raises:
+        PlanParseError: JSON ayrıştırma başarısız olursa
+    """
+    if not adapter.is_loaded():
+        await adapter.load()
+
+    prompt = (system_prompt or SYSTEM_PROMPT) + "\n\nKullanıcı: " + user_input
+
+    params = GenerateParams(
+        temperature=0.3,
+        max_tokens=1024,
+        json_schema=PLAN_JSON_SCHEMA,
+    )
+
+    result = await adapter.generate(prompt, params)
+    return parse_plan(result.text)
 
 
 # ---------------------------------------------------------------------------

@@ -9,7 +9,6 @@ def test_config_four_profiles():
         cfg = tomllib.load(f)
     models = cfg["models"]
     assert "orchestrator" in models
-    assert "coder" in models
     assert "reflex" in models
     assert "image" in models
 

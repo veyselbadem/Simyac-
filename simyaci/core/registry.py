@@ -1,10 +1,12 @@
-"""AdapterRegistry - TOML'dan ModelConfig yükler, adapter instance'larını tutar."""
+"""AdapterRegistry - TOML'dan ModelConfig yükler, adapter instance'larını tutar ve fabrika metodu sağlar."""
 
 from __future__ import annotations
 
 import tomllib
 from pathlib import Path
 
+from ..adapters.dummy import DummyAdapter
+from ..adapters.llama_server import LlamaServerAdapter
 from .adapter import ModelAdapter
 from .models import ModelConfig
 from .trace import TraceWriter
@@ -13,8 +15,8 @@ from .trace import TraceWriter
 class AdapterRegistry:
     """Adaptör kayıt defteri.
 
-    Bu görevde adapter'ları FABRİKA ile yaratmaz; sadece ModelConfig okur
-    ve register() ile dışarıdan verilen adapter instance'larını tutar.
+    ModelConfig okur, register() ile dışarıdan verilen adapter instance'larını
+    tutar ve create_adapter() ile ModelConfig'e göre yeni adapter üretir.
     """
 
     def __init__(self, trace: TraceWriter) -> None:
@@ -24,16 +26,52 @@ class AdapterRegistry:
 
     @classmethod
     def from_toml(cls, path: Path, trace: TraceWriter) -> "AdapterRegistry":
-        """TOML dosyasından ModelConfig'leri okur (adapter instance'ı yok)."""
+        """TOML dosyasından ModelConfig'leri okur (adapter instance'ı yok).
+
+        Hem yeni [models.*] şemasını hem de geriye dönük [adapters.*] şemasını
+        destekler. [models.*] bölümlerinde 'name' alanı eksikse section key'i
+        (adapter_id) name olarak kullanılır.
+        """
         registry = cls(trace)
         with path.open("rb") as f:
             data = tomllib.load(f)
 
+        models_section = data.get("models", {})
         adapters_section = data.get("adapters", {})
-        for adapter_id, section in adapters_section.items():
-            config = ModelConfig(**section)
+
+        # Önce modelleri, sonra adapter'ları ekle (adapter'lar üstüne yazar).
+        for adapter_id, section in {**models_section, **adapters_section}.items():
+            config_data = dict(section)
+            config_data.setdefault("name", adapter_id)
+            config = ModelConfig(**config_data)
             registry._configs[adapter_id] = config
         return registry
+
+    def create_adapter(
+        self,
+        adapter_id: str,
+        use_dummy: bool = False,
+        trace: TraceWriter | None = None,
+    ) -> ModelAdapter:
+        """ModelConfig'e göre uygun adaptörü üretir.
+
+        - use_dummy=True veya engine == "dummy" -> DummyAdapter
+        - engine == "llamacpp" veya base_url tanımlı -> LlamaServerAdapter
+        """
+        t = trace or self._trace
+        config = self.get_config(adapter_id)
+
+        if use_dummy or config.engine == "dummy":
+            adapter = DummyAdapter(config, t, response=f"dummy:{adapter_id}")
+        elif config.engine == "llamacpp":
+            adapter = LlamaServerAdapter(config, t)
+        else:
+            raise ValueError(
+                f"Bilinmeyen engine '{config.engine}' (adapter: {adapter_id})"
+            )
+
+        self.register(adapter)
+        return adapter
 
     def register(self, adapter: ModelAdapter) -> None:
         """Adapter instance'ını kaydeder (adapter_id = config.name)."""

@@ -12,6 +12,10 @@ from .models import Task, TaskResult
 from .registry import AdapterRegistry
 from .scheduler import Scheduler
 from .trace import TraceWriter
+from typing import Optional
+
+from ..adapters.dummy import DummyAdapter
+from .models import ModelConfig
 
 
 class Orchestrator(ABC):
@@ -27,18 +31,60 @@ class Orchestrator(ABC):
         registry: AdapterRegistry,
         experts: dict[str, Expert],  # role -> Expert
         trace: TraceWriter,
+        planner: Optional[object] = None,
     ) -> None:
         self.scheduler = scheduler
         self.registry = registry
         self.experts = experts
         self.trace = trace
+        self.planner = planner
 
     # ------------------------------------------------------------------
     # Plan
     # ------------------------------------------------------------------
 
+    def _get_planner_adapter(self) -> object:
+        """Get planner adapter, using DummyAdapter if registry is empty.
+        
+        Note: When registry is not empty, returns the registry's created adapter
+        since the planner needs a ModelAdapter instance.
+        """
+        if not self.registry:
+            config = ModelConfig(name="self", engine="dummy", model_path="", role="self")
+            return DummyAdapter(config, self.trace)  # type: ignore[call-overload]
+        # Registry varsa create_adapter ile ModelAdapter döndür
+        first_role = next(iter(self.experts)) if self.experts else "self"
+        first_adapter_id = self.experts[first_role].adapter_id if first_role in self.experts else "orchestrator"
+        if first_adapter_id not in self.registry._configs:
+            config = ModelConfig(name=first_adapter_id, engine="dummy", model_path="", role=first_adapter_id)
+            return DummyAdapter(config, self.trace)  # type: ignore[call-overload]
+        return self.registry.create_adapter(first_adapter_id, use_dummy=True)
+
     async def plan(self, user_input: str) -> Task:
         """Kullanıcı girdisinden Task oluşturup trace'e plan olayı yazar."""
+        adapter = self._get_planner_adapter()
+        
+        # Reflex kontrolü - reflex komut ise planner'ı atla
+        from simyaci.core.router import is_reflex_command, execute_reflex_command
+        if is_reflex_command(user_input):
+            result = execute_reflex_command(user_input)
+            task = Task(role=next(iter(self.experts)) if self.experts else "self", instruction=user_input)
+            self.trace.log(
+                "orchestrator.plan",
+                task_id=task.id,
+                role=task.role,
+                instruction=user_input,
+            )
+            return task
+        
+        # Planner varsa çağr (adapter None olabilir, planner kendi adapter'ini kullanır)
+        if self.planner:
+            try:
+                await self.planner(adapter, user_input)
+            except Exception:
+                # Planner hatası durumunda güvenli şekilde devam et
+                pass
+        
         task = Task(role=next(iter(self.experts)) if self.experts else "self", instruction=user_input)
         self.trace.log(
             "orchestrator.plan",
@@ -98,6 +144,17 @@ class Orchestrator(ABC):
 
         Hata durumunda exception fırlatmaz; TaskResult.error doldurulur.
         """
+        from simyaci.core.router import is_reflex_command, execute_reflex_command
+        
+        # Reflex fast-path: reflex komutları LLM'ye gitmeden direkt handled
+        if is_reflex_command(user_input):
+            result_text = execute_reflex_command(user_input)
+            return TaskResult(
+                task_id="",
+                output=result_text,
+                error=None,
+            )
+        
         if not self.experts:
             return TaskResult(
                 task_id="",

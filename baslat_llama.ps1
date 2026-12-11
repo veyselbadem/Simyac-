@@ -1,0 +1,1 @@
+& "C:\aillame-llama\llama-server.exe" -m "C:\Users\veyse\OneDrive\Desktop\çalışmalar\yazar\models\ync\qwen3.5-9b\Qwen3.5-9B-Q4_K_M.gguf" --host 127.0.0.1 --port 8088 -ngl 99 -c 8192

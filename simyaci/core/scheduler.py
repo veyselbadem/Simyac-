@@ -80,23 +80,34 @@ class VRAMScheduler(Scheduler):
                 return
             while self._busy:
                 await self._cond.wait()
+            new_adapter = self._registry.get(adapter_id)
+            new_device = getattr(new_adapter.config, "device", "gpu")
+            # Determine if we should unload the currently active adapter.
+            # We keep a CPU model resident; only swap GPU models.
             if self._active_id is not None:
-                old_id = self._active_id
-                old_adapter = self._registry.get(old_id)
-                await old_adapter.unload()
-                self._trace.log("adapter.unload", adapter_id=old_id)
-                self._trace.log(
-                    "adapter.swap",
-                    **{"from": old_id, "to": adapter_id, "reason": "acquire"},
-                )
-            adapter = self._registry.get(adapter_id)
+                old_adapter = self._registry.get(self._active_id)
+                old_device = getattr(old_adapter.config, "device", "gpu")
+                # Skip unloading when switching from CPU to GPU (CPU stays resident)
+                if not (new_device == "gpu" and old_device == "cpu"):
+                    await old_adapter.unload()
+                    self._trace.log("adapter.unload", adapter_id=self._active_id)
+                    self._trace.log(
+                        "adapter.swap",
+                        **{"from": self._active_id, "to": adapter_id, "reason": "acquire"},
+                    )
+            # Load the new adapter
             try:
-                await adapter.load()
-            except Exception:
+                await new_adapter.load()
+            except Exception as exc:
                 self._active_id = None
                 self._refcount = 0
                 self._busy = False
                 self._cond.notify_all()
+                self._trace.log(
+                    "scheduler.load_error",
+                    adapter_id=adapter_id,
+                    error=str(exc),
+                )
                 raise
             self._active_id = adapter_id
             self._refcount = 1
@@ -105,7 +116,7 @@ class VRAMScheduler(Scheduler):
             self._trace.log(
                 "adapter.load",
                 adapter_id=adapter_id,
-                model=adapter.config.model_path,
+                model=new_adapter.config.model_path,
             )
             waited_ms = (time.monotonic() - start) * 1000
             self._trace.log(
