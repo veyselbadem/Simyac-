@@ -15,7 +15,7 @@ from .trace import TraceWriter
 from typing import Optional
 
 from ..adapters.dummy import DummyAdapter
-from .models import ModelConfig
+from .models import ModelConfig, GenerateParams
 
 
 class Orchestrator(ABC):
@@ -183,15 +183,15 @@ class Orchestrator(ABC):
 
         return result
 
-    async def run_stream(self, user_input: str) -> "AsyncIterator[str]":
-        """adapter'ın generate_stream'ını kullanarak canlı token akışı.
-
-        DummyAdapter için boş bir akış yield eder; gerçek motor G1.1'de eklenir.
-        """
+    async def run_stream(
+        self,
+        user_input: str,
+        history: Optional[list[dict]] = None,
+    ) -> "AsyncIterator[str]":
+        """adapter'in generate_stream metodunu kullanarak canli token akisi."""
         if not self.experts:
             return
         role = next(iter(self.experts))
         expert = self.experts[role]
-        # DummyAdapter generate_stream boş yield yapar
-        async for chunk in expert.adapter.generate_stream(user_input, __import__("simyaci.core.models").GenerateParams()):
+        async for chunk in expert.adapter.generate_stream(user_input, GenerateParams()):
             yield chunk

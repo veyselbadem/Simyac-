@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
@@ -411,5 +411,156 @@
       setInterval(refreshStatus, 15000);
     });
   </script>
+<!-- SIMYACI_QUICK_ACTIONS_START -->
+<style>
+  #simyaci-quick-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    margin: 0 auto 8px auto;
+    max-width: 900px;
+    background: rgba(24, 28, 36, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 10px;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  #simyaci-quick-actions .qa-label {
+    font-size: 12px;
+    color: #94a3b8;
+    margin-right: 4px;
+    user-select: none;
+  }
+  #simyaci-quick-actions .qa-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #e2e8f0;
+    background: #1e293b;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  }
+  #simyaci-quick-actions .qa-btn:hover {
+    background: #334155;
+    border-color: #38bdf8;
+    color: #ffffff;
+  }
+  #simyaci-quick-actions .qa-btn:active {
+    transform: scale(0.98);
+  }
+  #simyaci-quick-actions .qa-btn.qa-cpu {
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+  #simyaci-quick-actions .qa-btn.qa-desk {
+    border-color: rgba(52, 211, 153, 0.45);
+  }
+  #simyaci-quick-actions .qa-btn.qa-pc {
+    border-color: rgba(251, 191, 36, 0.45);
+  }
+</style>
+<script>
+(function () {
+  function findChatInput() {
+    return (
+      document.querySelector("#message-input") ||
+      document.querySelector("#chat-input") ||
+      document.querySelector("textarea") ||
+      document.querySelector('input[type="text"]')
+    );
+  }
+
+  function findSendButton(inputEl) {
+    const form = inputEl.closest("form");
+    if (form) {
+      const submitBtn = form.querySelector('button[type="submit"]') || form.querySelector("button");
+      if (submitBtn) return submitBtn;
+    }
+    return (
+      document.querySelector("#send-btn") ||
+      document.querySelector("#sendBtn") ||
+      (inputEl.parentElement && inputEl.parentElement.querySelector("button"))
+    );
+  }
+
+  function runQuickCommand(command, autoSend) {
+    const inputEl = findChatInput();
+    if (!inputEl) return;
+
+    const existing = (inputEl.value || "").trim();
+    if (!autoSend && existing && !existing.startsWith("/")) {
+      inputEl.value = command + existing;
+      autoSend = true;
+    } else {
+      inputEl.value = command;
+    }
+
+    inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+    inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+    inputEl.focus();
+
+    if (autoSend) {
+      const sendBtn = findSendButton(inputEl);
+      if (sendBtn && !sendBtn.disabled) {
+        sendBtn.click();
+        return;
+      }
+      const form = inputEl.closest("form");
+      if (form) {
+        if (typeof form.requestSubmit === "function") {
+          form.requestSubmit();
+        } else {
+          form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        }
+      }
+    } else if (typeof inputEl.setSelectionRange === "function") {
+      const len = inputEl.value.length;
+      inputEl.setSelectionRange(len, len);
+    }
+  }
+
+  function mountQuickActions() {
+    if (document.getElementById("simyaci-quick-actions")) return;
+    const inputEl = findChatInput();
+    if (!inputEl) return;
+
+    const bar = document.createElement("div");
+    bar.id = "simyaci-quick-actions";
+    bar.innerHTML = `
+      <span class="qa-label">Hızlı İşlemler:</span>
+      <button type="button" class="qa-btn qa-cpu" data-cmd="/hizli " data-send="0" title="Yazar 8088'i kullanırken 8089 CPU modeline sor">⚡ Hızlı CPU (8089)</button>
+      <button type="button" class="qa-btn qa-desk" data-cmd="/masaustu" data-send="1" title="OneDrive Masaüstü içeriğini listele">🖥️ Masaüstü (/masaustu)</button>
+      <button type="button" class="qa-btn qa-pc" data-cmd="/pc" data-send="1" title="Disk, RAM ve RTX 5060 VRAM durumunu göster">📊 PC & VRAM (/pc)</button>
+    `;
+
+    bar.addEventListener("click", function (ev) {
+      const btn = ev.target.closest(".qa-btn");
+      if (!btn) return;
+      const cmd = btn.getAttribute("data-cmd") || "";
+      const autoSend = btn.getAttribute("data-send") === "1";
+      runQuickCommand(cmd, autoSend);
+    });
+
+    const anchor = inputEl.closest("form") || inputEl.parentElement;
+    if (anchor && anchor.parentElement) {
+      anchor.parentElement.insertBefore(bar, anchor);
+    } else {
+      document.body.appendChild(bar);
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", mountQuickActions);
+  } else {
+    mountQuickActions();
+  }
+})();
+</script>
+<!-- SIMYACI_QUICK_ACTIONS_END -->
 </body>
 </html>
