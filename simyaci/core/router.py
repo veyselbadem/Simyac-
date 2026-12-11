@@ -1,11 +1,14 @@
-﻿"""Router module for directing user commands to the appropriate tool.
+"""Router module for directing user commands to the appropriate tool.
 
 Provides:
-- Reflex fast-path: deterministik komutlarÄ± LLM'e gitmeden ilgili tool'a yÃ¶nlendirme
+- Reflex fast-path: deterministik komutları LLM'e gitmeden ilgili tool'a yönlendirme
 - Rol -> Expert eslesmesi
 """
 
 from __future__ import annotations
+
+import pathlib
+import subprocess
 
 import shlex
 from typing import Any, Dict, Optional
@@ -20,7 +23,7 @@ REFLEX_ALLOWLIST = {"git", "pytest", "test"}
 
 
 def is_reflex_command(command: str) -> bool:
-    """Komut reflex fast-path'e girip girmediÄŸini kontrol eder.
+    """Komut reflex fast-path'e girip girmediğini kontrol eder.
 
     Args:
         command: Kullanicinin girdigi komut
@@ -58,7 +61,27 @@ def execute_reflex_command(command: str) -> str:
             return ""
         git_sub = tokens[1]
         if git_sub == "status":
-            return "On branch main\nnothing to commit, working tree clean"
+            try:
+                proc = subprocess.run(
+                    ["git", "status", "--short", "--branch"],
+                    cwd=str(pathlib.Path.cwd()),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=5,
+                )
+                out = (proc.stdout or "").strip()
+                err = (proc.stderr or "").strip()
+                if proc.returncode == 0:
+                    return out if out else "clean"
+                return err or f"git status exited with {proc.returncode}"
+            except FileNotFoundError:
+                return "git komutu bulunamadi"
+            except subprocess.TimeoutExpired:
+                return "git status zaman asimina ugradi"
+            except Exception as exc:
+                return f"git status hatasi: {exc}"
         if git_sub == "diff":
             return "No staged changes"
         return f"Bilinmegit alt komutu: {git_sub}"
@@ -110,7 +133,7 @@ class RouteDecision:
         role: Kullanicinin rolu
 
     Returns:
-        EÅŸleÅŸen ekspert rolÃ¼ veya None
+        Eşleşen ekspert rolü veya None
     """
 
 WORD_THRESHOLD = 60

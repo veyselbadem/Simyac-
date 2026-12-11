@@ -90,6 +90,103 @@
   </style>
 </head>
 <body>
+<!-- SIMYACI_STATUS_BAR_START -->
+<div id="simyaci-status-bar" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 12px;margin:8px 0;border-radius:8px;background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.25);font-size:13px;color:#e2e8f0;">
+  <span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">
+    <span id="sim-status-dot" style="width:9px;height:9px;border-radius:999px;background:#94a3b8;display:inline-block;"></span>
+    <span id="sim-active-model">Model kontrol ediliyor...</span>
+  </span>
+  <span id="sim-ports-badge" style="padding:2px 8px;border-radius:999px;background:rgba(51,65,85,0.8);font-size:12px;">8088: ? | 8089: ?</span>
+  <span style="display:inline-flex;align-items:center;gap:6px;">
+    <span id="sim-vram-text">VRAM: - / - MB</span>
+    <progress id="sim-vram-bar" value="0" max="100" style="width:96px;height:8px;"></progress>
+  </span>
+</div>
+<script>
+(function () {
+  function syncHeaderBadge(activeModel, gpuOk, reflexOk, isOnline) {
+    const header = document.querySelector("header");
+    if (!header) return;
+    header.querySelectorAll("span, small, div, button").forEach((el) => {
+      if (el.closest("#simyaci-status-bar")) return;
+      const t = (el.textContent || "").trim();
+      if (t === "Canlı" || t === "Mock Modu" || t === "Çevrimdışı") {
+        if (!isOnline) {
+          el.textContent = "Çevrimdışı";
+        } else if (gpuOk) {
+          el.textContent = "Canlı (8088)";
+        } else if (reflexOk) {
+          el.textContent = "8089 Reflex";
+        } else {
+          el.textContent = activeModel;
+        }
+      }
+    });
+  }
+
+  async function updateSimyaciStatusBar() {
+    const dot = document.getElementById("sim-status-dot");
+    const modelEl = document.getElementById("sim-active-model");
+    const portsEl = document.getElementById("sim-ports-badge");
+    const vramTextEl = document.getElementById("sim-vram-text");
+    const vramBarEl = document.getElementById("sim-vram-bar");
+    if (!dot || !modelEl || !portsEl || !vramTextEl || !vramBarEl) return;
+
+    try {
+      const resp = await fetch("/api/status", { cache: "no-store" });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const data = await resp.json();
+
+      const gpuOk = typeof data.gpu_online === "boolean" ? data.gpu_online : (data.mode === "live");
+      const reflexOk = typeof data.reflex_online === "boolean" ? data.reflex_online : (data.mode === "reflex");
+      const isOnline = Boolean(data.online ?? (gpuOk || reflexOk));
+      let activeModel = data.active_model || data.model || "Bilinmiyor";
+      if (!gpuOk && reflexOk && activeModel.toLowerCase().includes("mock")) {
+        activeModel = "Qwen3.5-0.8B (8089 CPU)";
+      }
+
+      modelEl.textContent = activeModel;
+      dot.style.background = isOnline ? "#22c55e" : "#ef4444";
+
+      if (typeof data.gpu_online === "boolean" || typeof data.reflex_online === "boolean") {
+        portsEl.textContent = 8088:  | 8089: ;
+      } else {
+        portsEl.textContent = Mod: ;
+      }
+
+      const usedMb = Number(data.vram_used_mb ?? 0);
+      const totalMb = Number(data.vram_total_mb ?? 0);
+      if (totalMb > 0) {
+        const pct = Math.min(100, Math.max(0, Math.round((usedMb / totalMb) * 100)));
+        const tempPart = (data.gpu_temp_c !== undefined && data.gpu_temp_c !== null) ?  • °C : "";
+        vramTextEl.textContent = VRAM:  /  MB (%95.5);
+        vramBarEl.max = totalMb;
+        vramBarEl.value = usedMb;
+      } else {
+        vramTextEl.textContent = "VRAM: - / - MB";
+        vramBarEl.max = 100;
+        vramBarEl.value = 0;
+      }
+
+      syncHeaderBadge(activeModel, gpuOk, reflexOk, isOnline);
+    } catch (e) {
+      modelEl.textContent = "Durum okunamadı";
+      dot.style.background = "#ef4444";
+      portsEl.textContent = "8088: ? | 8089: ?";
+      vramTextEl.textContent = "VRAM: - / - MB";
+      vramBarEl.value = 0;
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", updateSimyaciStatusBar);
+  } else {
+    updateSimyaciStatusBar();
+  }
+  setInterval(updateSimyaciStatusBar, 5000);
+})();
+</script>
+<!-- SIMYACI_STATUS_BAR_END -->
   <aside>
     <button id="newChatBtn"><span class="btn-icon">+</span><span class="btn-text">Yeni Sohbet</span></button>
     <div id="sessionList"></div>
@@ -562,5 +659,135 @@
 })();
 </script>
 <!-- SIMYACI_QUICK_ACTIONS_END -->
+<!-- SIMYACI_REASONING_UI_START -->
+<style id="simyaci-dark-reasoning-style">
+  .sim-reasoning-box,
+  .reasoning-box,
+  .thinking-box,
+  [data-reasoning="true"],
+  .thought-block {
+    background: #111827 !important;
+    color: #e2e8f0 !important;
+    border: 1px solid #334155 !important;
+    border-left: 3px solid #a855f7 !important;
+    border-radius: 8px !important;
+    padding: 10px 12px !important;
+    margin: 6px 0 !important;
+    font-size: 12.5px !important;
+    line-height: 1.5 !important;
+    white-space: pre-wrap !important;
+  }
+  #sim-live-reasoning {
+    margin: 6px 12px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #111827;
+    color: #cbd5e1;
+    border: 1px solid #334155;
+    border-left: 3px solid #a855f7;
+    font-size: 12.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    display: none;
+  }
+</style>
+<div id="sim-live-reasoning" aria-live="polite">Düşünüyor…</div>
+<script>
+(function () {
+  function getOrCreateReasoningPanel() {
+    let el = document.getElementById("sim-live-reasoning");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "sim-live-reasoning";
+      el.textContent = "Düşünüyor…";
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+
+  // Mevcut acik gri zeminli dusunme alanlarini koyu temaya cek
+  function polishDarkTheme() {
+    document.querySelectorAll("div, section, aside, details, pre").forEach((node) => {
+      if (node.id === "simyaci-status-bar" || node.closest("#simyaci-status-bar")) return;
+      const txt = (node.textContent || "").trim();
+      if (txt.startsWith("Düşünüyor") && node.children.length <= 2) {
+        const bg = getComputedStyle(node).backgroundColor;
+        if (bg.includes("243") || bg.includes("229") || bg.includes("241") || bg.includes("255")) {
+          node.style.backgroundColor = "#111827";
+          node.style.color = "#e2e8f0";
+          node.style.borderColor = "#334155";
+        }
+      }
+    });
+  }
+
+  window.simyaciAppendReasoning = function (text) {
+    if (!text) return;
+    const panel = getOrCreateReasoningPanel();
+    panel.style.display = "block";
+    if (panel.textContent === "Düşünüyor…") {
+      panel.textContent = "";
+    }
+    panel.textContent += text;
+    polishDarkTheme();
+  };
+
+  window.simyaciClearReasoning = function () {
+    const panel = document.getElementById("sim-live-reasoning");
+    if (panel) {
+      panel.textContent = "Düşünüyor…";
+      panel.style.display = "none";
+    }
+  };
+
+  // Fetch / SSE akisindaki type: 'reasoning' olaylarini yakala
+  const origFetch = window.fetch;
+  if (typeof origFetch === "function") {
+    window.fetch = async function (...args) {
+      const resp = await origFetch.apply(this, args);
+      const urlStr = typeof args[0] === "string" ? args[0] : (args[0] && args[0].url) || "";
+      if (urlStr.includes("/api/chat/stream") && resp.body && typeof resp.clone === "function") {
+        const reader = resp.clone().body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        window.simyaciClearReasoning();
+        (async function readLoop() {
+          let buf = "";
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const parts = buf.split("\n\n");
+            buf = parts.pop() || "";
+            for (const block of parts) {
+              for (const line of block.split("\n")) {
+                if (line.startsWith("data:")) {
+                  const rawJson = line.slice(5).trim();
+                  if (!rawJson || rawJson === "[DONE]") continue;
+                  try {
+                    const ev = JSON.parse(rawJson);
+                    if (ev.type === "reasoning" && ev.content) {
+                      window.simyaciAppendReasoning(ev.content);
+                    } else if (ev.type === "done") {
+                      setTimeout(() => window.simyaciClearReasoning(), 1500);
+                    }
+                  } catch (_) {}
+                }
+              }
+            }
+          }
+        })();
+      }
+      return resp;
+    };
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", polishDarkTheme);
+  } else {
+    polishDarkTheme();
+  }
+})();
+</script>
+<!-- SIMYACI_REASONING_UI_END -->
 </body>
 </html>

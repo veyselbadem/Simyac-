@@ -1,29 +1,22 @@
-"""Orchestrator iskeleti (dummy plan ile)."""
+"""Orchestrator: planlama, zamanlama, ekspert yurutumu ve canli akis."""
 
 from __future__ import annotations
 
 from abc import ABC
-
 import time
+from typing import AsyncIterator, Optional
 
+from ..adapters.dummy import DummyAdapter
 from .adapter import ModelAdapter
 from .expert import Expert
-from .models import Task, TaskResult
+from .models import GenerateParams, ModelConfig, Task, TaskResult
 from .registry import AdapterRegistry
 from .scheduler import Scheduler
 from .trace import TraceWriter
-from typing import Optional
-
-from ..adapters.dummy import DummyAdapter
-from .models import ModelConfig, GenerateParams
 
 
 class Orchestrator(ABC):
-    """Kullanıcı girişini planlayıp uygun eksperte yönlendirir.
-
-    Gövdede plan DUMMY'dır: tek adım, ilk uygun expert'e devreder.
-    Gerçek planlama G1.3'te gelecek.
-    """
+    """Kullanici girdisini planlayip uygun eksperte yonlendirir."""
 
     def __init__(
         self,
@@ -39,53 +32,68 @@ class Orchestrator(ABC):
         self.trace = trace
         self.planner = planner
 
-    # ------------------------------------------------------------------
-    # Plan
-    # ------------------------------------------------------------------
+    def _resolve_role(self, preferred_role: Optional[str] = None) -> str:
+        if preferred_role and preferred_role in self.experts:
+            return preferred_role
+        if "self" in self.experts:
+            return "self"
+        return next(iter(self.experts)) if self.experts else "self"
 
     def _get_planner_adapter(self) -> object:
-        """Get planner adapter, using DummyAdapter if registry is empty.
-        
-        Note: When registry is not empty, returns the registry's created adapter
-        since the planner needs a ModelAdapter instance.
-        """
+        """Planlayici icin uygun adaptoru dondurur."""
         if not self.registry:
             config = ModelConfig(name="self", engine="dummy", model_path="", role="self")
             return DummyAdapter(config, self.trace)  # type: ignore[call-overload]
-        # Registry varsa create_adapter ile ModelAdapter döndür
-        first_role = next(iter(self.experts)) if self.experts else "self"
+        first_role = self._resolve_role()
         first_adapter_id = self.experts[first_role].adapter_id if first_role in self.experts else "orchestrator"
-        if first_adapter_id not in self.registry._configs:
+        if first_adapter_id not in getattr(self.registry, "_configs", {}):
             config = ModelConfig(name=first_adapter_id, engine="dummy", model_path="", role=first_adapter_id)
             return DummyAdapter(config, self.trace)  # type: ignore[call-overload]
-        return self.registry.create_adapter(first_adapter_id, use_dummy=True)
+        try:
+            return self.registry.create_adapter(first_adapter_id, use_dummy=False)
+        except Exception:
+            return self.registry.create_adapter(first_adapter_id, use_dummy=True)
 
-    async def plan(self, user_input: str) -> Task:
-        """Kullanıcı girdisinden Task oluşturup trace'e plan olayı yazar."""
+    async def plan(self, user_input: str, preferred_role: Optional[str] = None) -> Task:
+        """Kullanici girdisinden Task olusturup planlayici sonucunu ve trace'i isler."""
         adapter = self._get_planner_adapter()
-        
-        # Reflex kontrolü - reflex komut ise planner'ı atla
-        from simyaci.core.router import is_reflex_command, execute_reflex_command
+        selected_role = self._resolve_role(preferred_role)
+        plan_meta: dict[str, object] = {}
+
+        from simyaci.core.router import is_reflex_command
         if is_reflex_command(user_input):
-            result = execute_reflex_command(user_input)
-            task = Task(role=next(iter(self.experts)) if self.experts else "self", instruction=user_input)
+            task = Task(role=selected_role, instruction=user_input)
             self.trace.log(
                 "orchestrator.plan",
                 task_id=task.id,
                 role=task.role,
                 instruction=user_input,
+                mode="reflex",
             )
             return task
-        
-        # Planner varsa çağr (adapter None olabilir, planner kendi adapter'ini kullanır)
+
         if self.planner:
             try:
-                await self.planner(adapter, user_input)
-            except Exception:
-                # Planner hatası durumunda güvenli şekilde devam et
-                pass
-        
-        task = Task(role=next(iter(self.experts)) if self.experts else "self", instruction=user_input)
+                plan_out = await self.planner(adapter, user_input)
+                if isinstance(plan_out, dict):
+                    candidate_role = plan_out.get("role")
+                    if isinstance(candidate_role, str) and candidate_role in self.experts:
+                        selected_role = candidate_role
+                    if isinstance(plan_out.get("instruction"), str) and plan_out["instruction"].strip():
+                        user_input = plan_out["instruction"].strip()
+                    plan_meta = {k: v for k, v in plan_out.items() if k not in {"role", "instruction"}}
+                elif isinstance(plan_out, str) and plan_out.strip():
+                    user_input = plan_out.strip()
+            except Exception as exc:
+                self.trace.log(
+                    "orchestrator.plan_fallback",
+                    error=str(exc)[:160],
+                    role=selected_role,
+                )
+
+        task = Task(role=selected_role, instruction=user_input)
+        if hasattr(task, "metadata") and isinstance(task.metadata, dict):
+            task.metadata.update(plan_meta)
         self.trace.log(
             "orchestrator.plan",
             task_id=task.id,
@@ -94,13 +102,9 @@ class Orchestrator(ABC):
         )
         return task
 
-    # ------------------------------------------------------------------
-    # Dispatch
-    # ------------------------------------------------------------------
-
     async def dispatch(self, task: Task) -> Expert:
-        """Task'e uygun Expert'i seçip adapter.acquire trace'ini yazar."""
-        role = next(iter(self.experts)) if self.experts else "self"
+        """Task'e uygun Expert'i secip adapter.acquire trace'ini yazar."""
+        role = self._resolve_role(getattr(task, "role", None))
         expert = self.experts[role]
         await self.scheduler.acquire(expert.adapter_id)
         self.trace.log(
@@ -110,12 +114,8 @@ class Orchestrator(ABC):
         )
         return expert
 
-    # ------------------------------------------------------------------
-    # Collect
-    # ------------------------------------------------------------------
-
     async def collect(self, expert: Expert, task: Task) -> TaskResult:
-        """Expert.handle'ini çalıştırıp adapter.release trace'ini yazar."""
+        """Expert.handle'ini calistirip adapter.release trace'ini yazar."""
         try:
             result = await expert.handle(task)
         finally:
@@ -127,26 +127,16 @@ class Orchestrator(ABC):
             await self.scheduler.release(expert.adapter_id)
         return result
 
-    # ------------------------------------------------------------------
-    # Respond
-    # ------------------------------------------------------------------
-
     def respond(self, result: TaskResult, task: Task, trace_id: str) -> TaskResult:
-        result.trace_id = task.id
+        result.trace_id = trace_id
+        if not result.task_id:
+            result.task_id = task.id
         return result
 
-    # ------------------------------------------------------------------
-    # Run (high-level, composed from the above)
-    # ------------------------------------------------------------------
-
-    async def run(self, user_input: str) -> TaskResult:
-        """Kullanıcı girdisini işler ve TaskResult döner.
-
-        Hata durumunda exception fırlatmaz; TaskResult.error doldurulur.
-        """
+    async def run(self, user_input: str, preferred_role: Optional[str] = None) -> TaskResult:
+        """Kullanici girdisini isler ve TaskResult doner."""
         from simyaci.core.router import is_reflex_command, execute_reflex_command
-        
-        # Reflex fast-path: reflex komutları LLM'ye gitmeden direkt handled
+
         if is_reflex_command(user_input):
             result_text = execute_reflex_command(user_input)
             return TaskResult(
@@ -154,7 +144,7 @@ class Orchestrator(ABC):
                 output=result_text,
                 error=None,
             )
-        
+
         if not self.experts:
             return TaskResult(
                 task_id="",
@@ -162,36 +152,75 @@ class Orchestrator(ABC):
                 error="No experts registered",
             )
 
-        task = await self.plan(user_input)
-
-        expert = await self.dispatch(task)
-        result = await self.collect(expert, task)
-        result = self.respond(result, task, task.id)
-
-        # task.start + task.done trace'ları
+        started_at = time.monotonic()
+        task = await self.plan(user_input, preferred_role=preferred_role)
         self.trace.log(
             "task.start",
             task_id=task.id,
             role=task.role,
         )
+
+        expert = await self.dispatch(task)
+        result = await self.collect(expert, task)
+        result = self.respond(result, task, task.id)
+
+        duration_ms = max(0, int((time.monotonic() - started_at) * 1000))
         self.trace.log(
             "task.done",
             task_id=task.id,
-            status="ok",
-            duration_ms=int((time.monotonic() - 0) * 1000),
+            status="ok" if not getattr(result, "error", None) else "error",
+            duration_ms=duration_ms,
         )
-
         return result
 
     async def run_stream(
         self,
         user_input: str,
         history: Optional[list[dict]] = None,
-    ) -> "AsyncIterator[str]":
-        """adapter'in generate_stream metodunu kullanarak canli token akisi."""
+        preferred_role: Optional[str] = None,
+    ) -> AsyncIterator[str]:
+        """Gecmis mesajlari baglama ekleyerek adapter.generate_stream ile canli akis uretir."""
         if not self.experts:
             return
-        role = next(iter(self.experts))
+
+        started_at = time.monotonic()
+        role = self._resolve_role(preferred_role)
         expert = self.experts[role]
-        async for chunk in expert.adapter.generate_stream(user_input, GenerateParams()):
-            yield chunk
+
+        history_lines: list[str] = []
+        if history:
+            for item in history[-10:]:
+                if not isinstance(item, dict):
+                    continue
+                h_role = str(item.get("role", "user")).strip()
+                h_content = str(item.get("content", "")).strip()
+                if h_content:
+                    history_lines.append(f"{h_role}: {h_content}")
+
+        prompt_text = (
+            "Onceki konusma gecmisi:\n"
+            + "\n".join(history_lines)
+            + f"\n\nKullanici: {user_input}"
+            if history_lines
+            else user_input
+        )
+
+        params = GenerateParams()
+        if hasattr(params, "messages") and history:
+            try:
+                setattr(params, "messages", history)
+            except Exception:
+                pass
+
+        self.trace.log("task.start", task_id=f"stream-{int(started_at * 1000)}", role=role)
+        try:
+            async for chunk in expert.adapter.generate_stream(prompt_text, params):
+                yield chunk
+        finally:
+            duration_ms = max(0, int((time.monotonic() - started_at) * 1000))
+            self.trace.log(
+                "task.done",
+                task_id=f"stream-{int(started_at * 1000)}",
+                status="ok",
+                duration_ms=duration_ms,
+            )
